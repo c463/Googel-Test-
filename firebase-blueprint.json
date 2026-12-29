@@ -1,0 +1,82 @@
+{
+  "entities": {
+    "PilotProfile": {
+      "title": "PilotProfile",
+      "description": "Öffentliches Pilotenprofil ohne PII (keine E-Mail-Adresse).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callsign": { "type": "string", "minLength": 1, "maxLength": 18 },
+        "preferredAircraft": { "type": "string", "enum": ["cessna172", "extra330", "alpenjet", "beaver", "airliner", "helicopter"] },
+        "totalFlightSeconds": { "type": "number" },
+        "totalLandings": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "callsign", "preferredAircraft", "totalFlightSeconds", "totalLandings", "bestScore", "createdAt", "updatedAt"]
+    },
+    "PilotPrivateInfo": {
+      "title": "PilotPrivateInfo",
+      "description": "Isolierte private E-Mail/Kontoinformationen des Piloten (strikt nur Eigentümer).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "FlightLog": {
+      "title": "FlightLog",
+      "description": "Persönlicher Flugbucheintrag eines angemeldeten Piloten.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "aircraft": { "type": "string", "enum": ["cessna172", "extra330", "alpenjet", "beaver", "airliner", "helicopter"] },
+        "origin": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "durationSec": { "type": "number" },
+        "maxAltitudeM": { "type": "number" },
+        "maxSpeedKt": { "type": "number" },
+        "landingGrade": { "type": "string", "enum": ["Perfekt", "Sanft", "Hart", "Bruchlandung"] },
+        "score": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "aircraft", "origin", "durationSec", "maxAltitudeM", "maxSpeedKt", "landingGrade", "score", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Eintrag in der globalen Bestenliste (ohne E-Mail/PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callsign": { "type": "string", "minLength": 1, "maxLength": 18 },
+        "aircraft": { "type": "string", "enum": ["cessna172", "extra330", "alpenjet", "beaver", "airliner", "helicopter"] },
+        "landingGrade": { "type": "string", "enum": ["Perfekt", "Sanft", "Hart", "Bruchlandung"] },
+        "score": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "callsign", "aircraft", "landingGrade", "score", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PilotProfile" },
+      "description": "Pilotenprofil ohne PII, nur für den Eigentümer lesbar und aktualisierbar."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/PilotPrivateInfo" },
+      "description": "PII-isolierte private Kontodaten (E-Mail), strikt nur Eigentümer."
+    },
+    "/flightLogs/{logId}": {
+      "schema": { "$ref": "#/entities/FlightLog" },
+      "description": "Flugbucheinträge pro Pilot, geschützt durch ownerId == request.auth.uid."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Bestenliste für angemeldete Piloten (ohne PII)."
+    }
+  }
+}

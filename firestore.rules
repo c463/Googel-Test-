@@ -1,0 +1,184 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidAircraft(val) {
+      return val is string && val in ['cessna172', 'extra330', 'alpenjet', 'beaver', 'airliner', 'helicopter'];
+    }
+
+    function isValidLandingGrade(val) {
+      return val is string && val in ['Perfekt', 'Sanft', 'Hart', 'Bruchlandung'];
+    }
+
+    // Validation blueprint: PilotProfile (no PII)
+    function isValidPilotProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'callsign', 'preferredAircraft',
+          'totalFlightSeconds', 'totalLandings', 'bestScore',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'callsign', 'preferredAircraft',
+          'totalFlightSeconds', 'totalLandings', 'bestScore',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 18
+        && isValidAircraft(data.preferredAircraft)
+        && data.totalFlightSeconds is number && data.totalFlightSeconds >= 0 && data.totalFlightSeconds <= 100000000
+        && data.totalLandings is int && data.totalLandings >= 0 && data.totalLandings <= 1000000
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: PilotPrivateInfo (PII isolated)
+    function isValidPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: FlightLog
+    function isValidFlightLog(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'aircraft', 'origin',
+          'durationSec', 'maxAltitudeM', 'maxSpeedKt',
+          'landingGrade', 'score', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'aircraft', 'origin',
+          'durationSec', 'maxAltitudeM', 'maxSpeedKt',
+          'landingGrade', 'score', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && isValidAircraft(data.aircraft)
+        && data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 16
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.maxAltitudeM is number && data.maxAltitudeM >= 0 && data.maxAltitudeM <= 20000
+        && data.maxSpeedKt is number && data.maxSpeedKt >= 0 && data.maxSpeedKt <= 1500
+        && isValidLandingGrade(data.landingGrade)
+        && data.score is int && data.score >= 0 && data.score <= 100000
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: LeaderboardEntry (no PII)
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'callsign', 'aircraft',
+          'landingGrade', 'score', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'callsign', 'aircraft',
+          'landingGrade', 'score', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 18
+        && isValidAircraft(data.aircraft)
+        && isValidLandingGrade(data.landingGrade)
+        && data.score is int && data.score >= 0 && data.score <= 100000
+        && data.createdAt is timestamp;
+    }
+
+    // Pilot profile (no PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidPilotProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidPilotProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['callsign', 'preferredAircraft', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['totalFlightSeconds', 'totalLandings', 'bestScore', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // PII strictly isolated under owner-only subdocument
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && docId == 'info' && request.auth.uid == userId;
+        allow list: if false;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && request.auth.uid == userId
+          && isValidPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && request.auth.uid == userId
+          && isValidPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // Personal flight logs (strictly scoped to owner)
+    match /flightLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidFlightLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(logId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Public-to-authenticated leaderboard (zero PII)
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() && resource.data.score >= 0;
+      allow create: if isVerified()
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().id == entryId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(entryId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

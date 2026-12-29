@@ -1,0 +1,6 @@
+{
+  "name": "ALPENFLUG",
+  "description": "Realistischer 3D-Flugsimulator über den Alpen mit aerodynamischer Physik, Echtzeit-Multiplayer, Live-Karte, KI-Flugsicherung und Flugbuch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
