@@ -56,8 +56,17 @@ import {
 import {
   computeFlightRunScore,
   getLocalBestScore,
+  loadLocalFlightLogs,
   recordLocalFlightEntry,
 } from './lib/highscore';
+import {
+  checkAndUnlockAchievements,
+  getUnlockedAchievements,
+  loadCareerStats,
+  mergeProfileIntoStats,
+  saveCareerStats,
+  type PilotCareerStats,
+} from './game/achievements';
 import { FlightHud } from './components/FlightHud';
 import { AtcChatDrawer } from './components/AtcChatDrawer';
 import { LiveMapModal } from './components/LiveMapModal';
@@ -231,6 +240,12 @@ export default function App() {
   const [logbookTab, setLogbookTab] = useState<'logs' | 'leaderboard'>('leaderboard');
   const [highscoreVersion, setHighscoreVersion] = useState(0);
   const [localBestScore, setLocalBestScore] = useState<number>(() => getLocalBestScore());
+  const [careerStats, setCareerStats] = useState<PilotCareerStats>(() =>
+    loadCareerStats(undefined, loadLocalFlightLogs())
+  );
+  const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>(() =>
+    getUnlockedAchievements()
+  );
   const [debriefOpen, setDebriefOpen] = useState(false);
   const [lastReport, setLastReport] = useState<LandingReport | null>(null);
 
@@ -285,6 +300,10 @@ export default function App() {
   const moneyRef = useRef(money);
   const landingFeeRef = useRef(landingFee);
   const userRef = useRef(user);
+  const phaseRef = useRef(phase);
+  const careerStatsRef = useRef(careerStats);
+  const lastFlightTimeRef = useRef(0);
+  const lastStatsSaveMsRef = useRef(0);
   callsignRef.current = callsign;
   aircraftRef.current = aircraft;
   startAirportRef.current = startAirport;
@@ -292,6 +311,31 @@ export default function App() {
   moneyRef.current = money;
   landingFeeRef.current = landingFee;
   userRef.current = user;
+  phaseRef.current = phase;
+  careerStatsRef.current = careerStats;
+
+  const commitCareerStats = (next: PilotCareerStats, forceSave = true) => {
+    careerStatsRef.current = next;
+    const now = Date.now();
+    const newlyUnlocked = checkAndUnlockAchievements(next);
+    if (newlyUnlocked.length > 0) {
+      setUnlockedAchievements(getUnlockedAchievements());
+      for (const ach of newlyUnlocked) {
+        const sent = mpRef.current?.sendMissionReward(ach.rewardEur, `Auszeichnung: ${ach.title}`);
+        if (!sent) {
+          setMoney((prev) => prev + ach.rewardEur);
+        }
+        showToast(`${ach.icon} Auszeichnung: ${ach.title} (+${formatEuro(ach.rewardEur)})`);
+      }
+    }
+    if (forceSave || newlyUnlocked.length > 0 || now - lastStatsSaveMsRef.current >= 2500) {
+      saveCareerStats(next);
+      setCareerStats(next);
+      lastStatsSaveMsRef.current = now;
+    }
+  };
+  const commitCareerStatsRef = useRef(commitCareerStats);
+  commitCareerStatsRef.current = commitCareerStats;
 
   const openLogbook = (tab: 'logs' | 'leaderboard' = 'leaderboard') => {
     setLogbookTab(tab);
@@ -335,6 +379,9 @@ export default function App() {
     setLocalBestScore(getLocalBestScore());
     setHighscoreVersion((v) => v + 1);
     setLogSaved(true);
+    if (score > careerStatsRef.current.bestScore) {
+      commitCareerStatsRef.current({ ...careerStatsRef.current, bestScore: score }, true);
+    }
 
     const activeUser = userRef.current;
     if (activeUser && activeUser.emailVerified) {
@@ -488,11 +535,41 @@ export default function App() {
           setHud(snap);
           setCameraMode(engine.getCameraMode());
           setMuted(audio.isMuted());
+
+          if (phaseRef.current === 'playing' && roleRef.current !== 'manager') {
+            const cur = careerStatsRef.current;
+            let dt = 0;
+            if (snap.flightTimeSec < lastFlightTimeRef.current) {
+              lastFlightTimeRef.current = snap.flightTimeSec;
+            } else {
+              dt = Math.min(5, snap.flightTimeSec - lastFlightTimeRef.current);
+              lastFlightTimeRef.current = snap.flightTimeSec;
+            }
+            const altMslM = Math.max(0, snap.altitudeFt * 0.3048);
+            const nextAlt = Math.max(cur.maxAltitudeM, Math.round(altMslM));
+            const nextSpd = Math.max(cur.maxSpeedKt, Math.round(snap.iasKt));
+            const nextTime = Number((cur.totalFlightSeconds + dt).toFixed(1));
+            const recordBroken = nextAlt > cur.maxAltitudeM || nextSpd > cur.maxSpeedKt;
+            const crossedVeteran = cur.totalFlightSeconds < 1800 && nextTime >= 1800;
+            if (dt > 0 || recordBroken) {
+              commitCareerStatsRef.current(
+                {
+                  ...cur,
+                  maxAltitudeM: nextAlt,
+                  maxSpeedKt: nextSpd,
+                  totalFlightSeconds: nextTime,
+                },
+                recordBroken || crossedVeteran
+              );
+            }
+          }
         },
         onPhaseChange: (nextPhase, snap) => {
+          phaseRef.current = nextPhase;
           setPhase(nextPhase);
           setHud(snap);
           if (nextPhase === 'playing') {
+            lastFlightTimeRef.current = snap.flightTimeSec;
             setLogSaved(false);
             setDebriefOpen(false);
             setLastReport(null);
@@ -506,6 +583,18 @@ export default function App() {
             crashed: report.grade === 'Bruchlandung',
           });
           setLastReport({ ...report, score: Math.max(report.score, totalScore) });
+          if (report.grade !== 'Bruchlandung') {
+            const cur = careerStatsRef.current;
+            commitCareerStatsRef.current(
+              {
+                ...cur,
+                totalLandings: cur.totalLandings + 1,
+                perfectLandings: cur.perfectLandings + (report.grade === 'Perfekt' ? 1 : 0),
+                bestScore: Math.max(cur.bestScore, totalScore),
+              },
+              true
+            );
+          }
           const sent = mpRef.current?.sendLandingResult(report.grade, report.onRunway);
           if (!sent) {
             const payout = computeLandingPayout({
@@ -570,6 +659,17 @@ export default function App() {
             missionRewardEur: 1500,
           });
           setLastReport({ ...report, score: Math.max(report.score, totalScore) });
+          const cur = careerStatsRef.current;
+          commitCareerStatsRef.current(
+            {
+              ...cur,
+              totalLandings: cur.totalLandings + 1,
+              perfectLandings: cur.perfectLandings + (report.grade === 'Perfekt' ? 1 : 0),
+              rescueCount: cur.rescueCount + 1,
+              bestScore: Math.max(cur.bestScore, totalScore),
+            },
+            true
+          );
           const sent = mpRef.current?.sendMissionReward(1500, 'Notwasserung');
           if (!sent) {
             setMoney((prev) => prev + 1500);
@@ -587,6 +687,19 @@ export default function App() {
             crashed: false,
             missionRewardEur: reward.total,
           });
+          const isRescue =
+            mission.type === 'medical' ||
+            mission.type === 'firefighting' ||
+            aircraftRef.current === 'helicopter';
+          const cur = careerStatsRef.current;
+          commitCareerStatsRef.current(
+            {
+              ...cur,
+              rescueCount: cur.rescueCount + (isRescue ? 1 : 0),
+              bestScore: Math.max(cur.bestScore, totalScore),
+            },
+            true
+          );
           const sent = mpRef.current?.sendMissionReward(reward.total, mission.title);
           if (!sent) {
             setMoney((prev) => prev + reward.total);
@@ -663,6 +776,13 @@ export default function App() {
       // ignore storage errors
     }
   }, [money]);
+
+  // Merge cloud profile into career stats & unlock any earned achievements on load
+  useEffect(() => {
+    const merged = mergeProfileIntoStats(careerStatsRef.current, profile);
+    commitCareerStatsRef.current(merged, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
 
   useEffect(() => {
     engineRef.current?.setAdTariffs(tariffs);
@@ -1918,16 +2038,8 @@ export default function App() {
       <AchievementsModal
         isOpen={achievementsOpen}
         onClose={() => setAchievementsOpen(false)}
-        stats={{
-          totalLandings: profile?.totalLandings || 0,
-          perfectLandings: profile ? Math.round(profile.totalLandings * 0.4) : 0,
-          rescueCount: 0,
-          maxAltitudeM: 4000,
-          maxSpeedKt: 320,
-          totalFlightSeconds: profile?.totalFlightSeconds || 1200,
-          bestScore: profile?.bestScore || localBestScore,
-          heliUnlocked: true,
-        }}
+        stats={careerStats}
+        unlockedIds={unlockedAchievements}
       />
 
       <FlightPlanModal
