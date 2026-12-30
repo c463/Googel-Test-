@@ -368,8 +368,12 @@ setInterval(() => {
     if (!meta.isAlive) {
       ws.terminate();
       clients.delete(ws);
+      lastSabotageMs.delete(meta.id);
+      lastLandingRewardMs.delete(meta.id);
+      removePlayerClearances(meta.room, meta.id);
       if (players.delete(meta.id)) {
         broadcastRoom(meta.room, { type: 'player:left', id: meta.id });
+        broadcastEconomy(meta.room);
       }
       continue;
     }
@@ -397,6 +401,16 @@ function getRoomPlayers(room: string): PlayerRecord[] {
     if (p.room === room) out.push(p);
   }
   return out;
+}
+
+function removePlayerClearances(room: string, playerId: string): void {
+  const list = roomClearances.get(room);
+  if (!list || list.length === 0) return;
+  const next = list.filter((r) => r.playerId !== playerId);
+  if (next.length !== list.length) {
+    roomClearances.set(room, next);
+    broadcastRoom(room, { type: 'clearance:queue', requests: next });
+  }
 }
 
 function sanitizeAircraft(val: unknown): AircraftId {
@@ -447,6 +461,7 @@ wss.on('connection', (ws) => {
       const initialMoney = clampNum(msg.money, STARTING_MONEY_EUR, 0, 250000);
 
       if (prevRoom !== newRoom && players.has(id)) {
+        removePlayerClearances(prevRoom, id);
         broadcastRoom(prevRoom, { type: 'player:left', id }, ws);
         broadcastEconomy(prevRoom);
       }
@@ -597,6 +612,7 @@ wss.on('connection', (ws) => {
       );
       const idx = tariffs.findIndex((t) => t.id === clean.id);
       if (idx >= 0) {
+        if (tariffs[idx].ownerId && tariffs[idx].ownerId !== p.id) return;
         tariffs[idx] = { ...tariffs[idx], ...clean, ownerId: tariffs[idx].ownerId || p.id, ownerCallsign: tariffs[idx].ownerCallsign || p.callsign };
       } else if (tariffs.length < 8) {
         tariffs.push(clean);
@@ -612,6 +628,7 @@ wss.on('connection', (ws) => {
       const { tariffs } = ensureRoomEconomy(currentRoom);
       const idx = tariffs.findIndex((t) => t.id === targetId);
       if (idx >= 0) {
+        if (tariffs[idx].ownerId && tariffs[idx].ownerId !== p.id) return;
         tariffs.splice(idx, 1);
         broadcastEconomy(currentRoom);
       }
@@ -649,13 +666,16 @@ wss.on('connection', (ws) => {
       });
       p.money = Math.max(0, Math.min(9999999, p.money + payout.net));
 
-      // Credit managers in the room with landing fee + active ad landing fee bonuses
+      // Credit other managers in the room with proportional landing fee + active ad landing fee bonuses
       if (grade !== 'Bruchlandung') {
-        const rp = getRoomPlayers(currentRoom);
-        for (const mgr of rp) {
-          if (mgr.role === 'manager' || mgr.role === 'both') {
+        const managers = getRoomPlayers(currentRoom).filter(
+          (mgr) => mgr.id !== p.id && (mgr.role === 'manager' || mgr.role === 'both')
+        );
+        if (managers.length > 0) {
+          const sharedFee = landingFee / managers.length;
+          for (const mgr of managers) {
             const applicable = tariffs.filter((t) => t.active && (!t.ownerId || t.ownerId === mgr.id));
-            const feeEarned = computeManagerLandingFeeIncome(applicable, landingFee);
+            const feeEarned = computeManagerLandingFeeIncome(applicable, sharedFee);
             mgr.money = Math.min(9999999, mgr.money + feeEarned);
           }
         }
@@ -669,6 +689,38 @@ wss.on('connection', (ws) => {
             : `${p.callsign}: Landung (${grade}) · ${payout.net >= 0 ? '+' : ''}€ ${payout.net}`,
       });
       broadcastEconomy(currentRoom);
+      return;
+    }
+
+    if (msg.type === 'economy:mission') {
+      const p = players.get(id);
+      if (!p) return;
+      const reward = Math.round(clampNum(msg.reward, 0, 0, 10000));
+      const label = String(msg.label || 'Mission').trim().slice(0, 64) || 'Mission';
+      if (reward > 0) {
+        p.money = Math.min(9999999, p.money + reward);
+        broadcastRoom(currentRoom, {
+          type: 'economy:toast',
+          text: `${p.callsign}: ${label} (+€ ${reward})`,
+        });
+        broadcastEconomy(currentRoom);
+      }
+      return;
+    }
+
+    if (msg.type === 'economy:service') {
+      const p = players.get(id);
+      if (!p) return;
+      const cost = Math.round(clampNum(msg.cost, 0, 0, 2000));
+      const label = String(msg.label || 'Bodenservice').trim().slice(0, 64) || 'Bodenservice';
+      if (cost > 0 && p.money >= cost) {
+        p.money = Math.max(0, p.money - cost);
+        broadcastRoom(currentRoom, {
+          type: 'economy:toast',
+          text: `${p.callsign}: ${label} (-€ ${cost})`,
+        });
+        broadcastEconomy(currentRoom);
+      }
       return;
     }
 
@@ -813,6 +865,7 @@ wss.on('connection', (ws) => {
     clients.delete(ws);
     lastSabotageMs.delete(id);
     lastLandingRewardMs.delete(id);
+    removePlayerClearances(currentRoom, id);
     if (players.delete(id)) {
       broadcastRoom(currentRoom, { type: 'player:left', id });
       broadcastEconomy(currentRoom);

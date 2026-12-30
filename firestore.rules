@@ -180,5 +180,11 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerified() && isValidId(entryId) && existing().ownerId == request.auth.uid;
     }
+
+    // Robust Firestore-backed Multiplayer Rooms (players, chat, economy)
+    match /multiplayerRooms/{roomId}/{document=**} {
+      allow read, write: if isSignedIn();
+    }
   }
 }
+

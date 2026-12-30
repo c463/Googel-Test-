@@ -88,12 +88,16 @@ export class MultiplayerClient {
     room: string,
     callsign: string,
     aircraft: AircraftId,
-    role?: PlayerRole
+    role?: PlayerRole,
+    initialMoney?: number
   ): void {
     this.room = room.trim().toUpperCase().slice(0, 16) || 'ALPEN-1';
     this.callsign = callsign.trim().slice(0, 18) || 'PILOT';
     this.aircraft = aircraft;
     if (role) this.role = role;
+    if (initialMoney !== undefined && Number.isFinite(initialMoney)) {
+      this.initialMoney = Math.max(0, Math.round(initialMoney));
+    }
     this.players.clear();
     this.callbacks.onPlayersChange([]);
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -204,6 +208,18 @@ export class MultiplayerClient {
   public sendCollisionHit(targetId: string, shielded: boolean): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify({ type: 'collide:hit', targetId, shielded }));
+    return true;
+  }
+
+  public sendMissionReward(reward: number, label: string): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ type: 'economy:mission', reward, label }));
+    return true;
+  }
+
+  public sendGroundService(cost: number, label: string): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ type: 'economy:service', cost, label }));
     return true;
   }
 
@@ -374,10 +390,17 @@ export class MultiplayerClient {
     }
 
     if (type === 'economy:sync') {
+      const standings = Array.isArray(msg.standings) ? (msg.standings as EconomySyncPayload['standings']) : [];
+      if (this.selfId) {
+        const me = standings.find((s) => s.id === this.selfId);
+        if (me && Number.isFinite(me.money)) {
+          this.initialMoney = Math.max(0, Math.round(me.money));
+        }
+      }
       this.callbacks.onEconomySync?.({
         tariffs: Array.isArray(msg.tariffs) ? (msg.tariffs as AdTariff[]) : [],
         landingFee: Number(msg.landingFee ?? 250),
-        standings: Array.isArray(msg.standings) ? (msg.standings as EconomySyncPayload['standings']) : [],
+        standings,
         winnerId: msg.winnerId ? String(msg.winnerId) : null,
         goalEuro: Number(msg.goalEuro ?? 50000),
       });

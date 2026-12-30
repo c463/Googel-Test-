@@ -65,6 +65,8 @@ import { MultiplayerDrawer } from './components/MultiplayerDrawer';
 import { TacticsDrawer } from './components/TacticsDrawer';
 import { ManagerDrawer } from './components/ManagerDrawer';
 import { LogbookModal } from './components/LogbookModal';
+import { AchievementsModal } from './components/AchievementsModal';
+import { FlightPlanModal } from './components/FlightPlanModal';
 import { TouchFlightControls } from './components/TouchFlightControls';
 import { TechnicalControlsDrawer } from './components/TechnicalControlsDrawer';
 import { MissionsDrawer } from './components/MissionsDrawer';
@@ -224,6 +226,8 @@ export default function App() {
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [managerOpen, setManagerOpen] = useState(false);
   const [logbookOpen, setLogbookOpen] = useState(false);
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [flightPlanOpen, setFlightPlanOpen] = useState(false);
   const [logbookTab, setLogbookTab] = useState<'logs' | 'leaderboard'>('leaderboard');
   const [highscoreVersion, setHighscoreVersion] = useState(0);
   const [localBestScore, setLocalBestScore] = useState<number>(() => getLocalBestScore());
@@ -566,7 +570,10 @@ export default function App() {
             missionRewardEur: 1500,
           });
           setLastReport({ ...report, score: Math.max(report.score, totalScore) });
-          setMoney((prev) => prev + 1500);
+          const sent = mpRef.current?.sendMissionReward(1500, 'Notwasserung');
+          if (!sent) {
+            setMoney((prev) => prev + 1500);
+          }
           showToast(`Notwasserung erfolgreich! +€ 1.500 · ${totalScore} Pkt`);
         },
         onFaultAlert: (_faultId, message) => {
@@ -580,7 +587,10 @@ export default function App() {
             crashed: false,
             missionRewardEur: reward.total,
           });
-          setMoney((prev) => prev + reward.total);
+          const sent = mpRef.current?.sendMissionReward(reward.total, mission.title);
+          if (!sent) {
+            setMoney((prev) => prev + reward.total);
+          }
           showToast(`Auftrag erfüllt (${mission.title}): +${formatEuro(reward.total)} · ${totalScore} Pkt`);
         },
         onFuelAlert: (msg) => {
@@ -799,7 +809,7 @@ export default function App() {
     const cleanCall = newCallsign.trim().slice(0, 18) || 'PILOT';
     setRoom(cleanRoom);
     setCallsign(cleanCall);
-    mpRef.current?.switchRoom(cleanRoom, cleanCall, aircraft);
+    mpRef.current?.switchRoom(cleanRoom, cleanCall, aircraft, role);
     showToast(`Raum ${cleanRoom} aktiv`);
   };
 
@@ -1047,7 +1057,10 @@ export default function App() {
     }
     const ok = engineRef.current?.refuelAndRepair(true);
     if (ok) {
-      setMoney((prev) => Math.max(0, prev - totalCost));
+      const sent = mpRef.current?.sendGroundService(totalCost, 'Tanken & Bodenwartung');
+      if (!sent) {
+        setMoney((prev) => Math.max(0, prev - totalCost));
+      }
       showToast(`Bodenservice abgeschlossen (-${formatEuro(totalCost)})`);
     }
   };
@@ -1354,7 +1367,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setMpOpen(true)}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-md border border-white/15 text-xs font-medium text-slate-100 hover:bg-slate-800/90 transition-colors whitespace-nowrap"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-md border border-white/15 text-xs font-medium text-slate-100 hover:bg-slate-800/90 transition-colors whitespace-nowrap"
                 style={{ backgroundColor: 'rgba(9, 18, 30, 0.72)' }}
               >
                 <Users className="w-3.5 h-3.5 text-emerald-400" />
@@ -1464,6 +1477,8 @@ export default function App() {
             role={role}
             isWinner={isSelfWinner}
             onOpenLogbook={(tab) => openLogbook(tab || 'leaderboard')}
+            onOpenAchievements={() => setAchievementsOpen(true)}
+            onOpenFlightPlan={() => setFlightPlanOpen(true)}
             onCycleCamera={() => {
               engineRef.current?.cycleCamera();
               setCameraMode(engineRef.current?.getCameraMode() || 'chase');
@@ -1898,6 +1913,28 @@ export default function App() {
         initialTab={logbookTab}
         localCallsign={callsign}
         refreshKey={highscoreVersion}
+      />
+
+      <AchievementsModal
+        isOpen={achievementsOpen}
+        onClose={() => setAchievementsOpen(false)}
+        stats={{
+          totalLandings: profile?.totalLandings || 0,
+          perfectLandings: profile ? Math.round(profile.totalLandings * 0.4) : 0,
+          rescueCount: 0,
+          maxAltitudeM: 4000,
+          maxSpeedKt: 320,
+          totalFlightSeconds: profile?.totalFlightSeconds || 1200,
+          bestScore: profile?.bestScore || localBestScore,
+          heliUnlocked: true,
+        }}
+      />
+
+      <FlightPlanModal
+        isOpen={flightPlanOpen}
+        onClose={() => setFlightPlanOpen(false)}
+        currentX={hud.x || 0}
+        currentZ={hud.z || 0}
       />
     </div>
   );

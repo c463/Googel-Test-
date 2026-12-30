@@ -1,5 +1,5 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type Auth } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInAnonymously, signOut, type Auth } from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -137,6 +137,16 @@ export async function signInWithGoogle() {
 
 export async function signOutPilot(): Promise<void> {
   await signOut(auth);
+}
+
+export async function ensureAnonymousAuth(): Promise<string> {
+  if (auth.currentUser) return auth.currentUser.uid;
+  try {
+    const cred = await signInAnonymously(auth);
+    return cred.user.uid;
+  } catch {
+    return `anon-${Math.random().toString(36).slice(2, 10)}`;
+  }
 }
 
 export interface PilotProfileData {

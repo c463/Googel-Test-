@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Users, Copy, Check, Send, Crosshair } from 'lucide-react';
 import type { MultiplayerChatMsg, RemotePlayer } from '../game/types';
 
@@ -31,6 +31,14 @@ export const MultiplayerDrawer: React.FC<MultiplayerDrawerProps> = ({
   const [callsignInput, setCallsignInput] = useState(callsign);
   const [chatText, setChatText] = useState('');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setRoomInput(room);
+  }, [room]);
+
+  useEffect(() => {
+    setCallsignInput(callsign);
+  }, [callsign]);
 
   if (!open) return null;
 
@@ -143,10 +151,12 @@ export const MultiplayerDrawer: React.FC<MultiplayerDrawerProps> = ({
                   {rp.callsign}
                 </div>
                 <div className="text-[10px] text-slate-400 hud-num">
-                  {Math.round(rp.iasKt)} kt · {Math.round(rp.altitudeM)} m
+                  {rp.role === 'manager'
+                    ? 'Verwalter (Tower)'
+                    : `${Math.round(rp.iasKt)} kt · ${Math.round(rp.altitudeM)} m`}
                 </div>
               </div>
-              {onQuickSabotage && (
+              {onQuickSabotage && rp.role !== 'manager' && (
                 <button
                   type="button"
                   onClick={() => onQuickSabotage(rp.id, rp.callsign)}

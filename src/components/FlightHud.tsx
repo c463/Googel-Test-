@@ -25,6 +25,7 @@ import {
   Briefcase,
   Fuel,
   Award,
+  Route,
 } from 'lucide-react';
 import type { HudSnapshot } from '../game/scene3d';
 import { AIRPORTS, AIRPORT_LIST } from '../game/airports';
@@ -63,6 +64,8 @@ interface FlightHudProps {
   techOpen?: boolean;
   onToggleManager: () => void;
   onDeployFlares: () => void;
+  onOpenAchievements?: () => void;
+  onOpenFlightPlan?: () => void;
   onTriggerExtinguisher?: () => void;
   onRequestClearance: (kind: ClearanceKind) => void;
   onToggleCollisionShield: () => void;
@@ -130,6 +133,8 @@ export const FlightHud: React.FC<FlightHudProps> = ({
   isWinner,
   touchControlsVisible,
   onToggleTouchControls,
+  onOpenAchievements,
+  onOpenFlightPlan,
 }) => {
   const isManagerOnly = role === 'manager';
   const empActive = hud.activeSabotage?.action === 'emp';
@@ -298,7 +303,7 @@ export const FlightHud: React.FC<FlightHudProps> = ({
             style={{ backgroundColor: 'rgba(8, 15, 25, 0.8)' }}
           >
             <Trophy className={`w-4 h-4 ${isWinner ? 'text-amber-300' : 'text-emerald-400'}`} />
-            <span className="hidden lg:inline">{formatEuro(money)}</span>
+            <span className="hidden sm:inline">{formatEuro(money)}</span>
           </button>
 
           {!isManagerOnly && onToggleMissions && (
@@ -472,6 +477,40 @@ export const FlightHud: React.FC<FlightHudProps> = ({
           >
             <BookOpen className="w-4 h-4 text-slate-200" />
           </button>
+
+          {onOpenAchievements && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenAchievements();
+              }}
+              aria-label="Piloten-Auszeichnungen öffnen"
+              title="Auszeichnungen & Trophäen"
+              className="flex items-center justify-center w-9 h-9 rounded-md border border-amber-400/35 text-amber-300 hover:bg-slate-800/90 transition-colors"
+              style={{ backgroundColor: 'rgba(8, 15, 25, 0.8)' }}
+            >
+              <Trophy className="w-4 h-4 text-amber-400" />
+            </button>
+          )}
+
+          {onOpenFlightPlan && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenFlightPlan();
+              }}
+              aria-label="VFR-Flugplan öffnen"
+              title="VFR-Flugplan & Wegpunkte"
+              className="flex items-center justify-center w-9 h-9 rounded-md border border-sky-400/35 text-sky-300 hover:bg-slate-800/90 transition-colors"
+              style={{ backgroundColor: 'rgba(8, 15, 25, 0.8)' }}
+            >
+              <Route className="w-4 h-4 text-sky-400" />
+            </button>
+          )}
 
           {!isManagerOnly && (
           <button
