@@ -38,7 +38,42 @@ const ai = geminiApiKey
   : null;
 
 const app = express();
+
+// HTTP security headers (CSP can be tightened further after custom domains/APIs are fixed)
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
+
+// Small in-memory rate limits for paid/external API endpoints
+const apiBuckets = new Map<string, { count: number; resetAt: number }>();
+function apiRateLimit(maxPerMinute: number) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+    const key = `${ip}:${req.path}`;
+    const now = Date.now();
+    const bucket = apiBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      apiBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+      return next();
+    }
+    if (bucket.count >= maxPerMinute) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      res.status(429).json({ error: 'Zu viele Anfragen. Bitte warte kurz.' });
+      return;
+    }
+    bucket.count++;
+    next();
+  };
+}
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -83,7 +118,7 @@ interface ChatHistoryItem {
   text: string;
 }
 
-app.post('/api/chat', async (req, res) => {
+app.post('/api/chat', apiRateLimit(12), async (req, res) => {
   if (!ai) {
     res.status(503).json({
       error: 'GEMINI_API_KEY ist auf dem Server nicht konfiguriert. Bitte prüfe die Secrets-Einstellungen.',
@@ -171,7 +206,7 @@ app.post('/api/chat', async (req, res) => {
 });
 
 // Server-side proxy for Google Maps Weather API (avoids CORS trap)
-app.get('/api/weather', async (req, res) => {
+app.get('/api/weather', apiRateLimit(30), async (req, res) => {
   const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
     res.status(503).json({ error: 'Kein Google Maps API-Key auf dem Server verfügbar.' });
@@ -426,7 +461,29 @@ function clampNum(val: unknown, fallback: number, min: number, max: number): num
   return Math.max(min, Math.min(max, n));
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  // WebSocket origin allow-list in production. Configure via ALLOWED_ORIGINS,
+  // comma-separated (for example: https://www.example.de,https://example.de).
+  if (isProduction) {
+    const allowedOrigins = String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    if (allowedOrigins.length > 0) {
+      const origin = String(req.headers.origin || '');
+      if (!allowedOrigins.includes(origin)) {
+        ws.close(1008, 'Origin nicht erlaubt');
+        return;
+      }
+    }
+  }
+
+  ws.on('message', (raw) => {
+    if (raw.toString().length > 16_384) {
+      ws.close(1009, 'Nachricht zu groß');
+    }
+  });
+
   const id = `p${nextPlayerNum++}-${Date.now().toString(36)}`;
   const color = PILOT_COLORS[(nextPlayerNum - 2) % PILOT_COLORS.length];
   let currentRoom = 'ALPEN-1';
@@ -885,8 +942,17 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+      app.use(express.static(distDir, {
+        immutable: true,
+        maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (/index\.html$/.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      }));
       app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

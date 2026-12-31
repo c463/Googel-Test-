@@ -181,9 +181,51 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(entryId) && existing().ownerId == request.auth.uid;
     }
 
-    // Robust Firestore-backed Multiplayer Rooms (players, chat, economy)
-    match /multiplayerRooms/{roomId}/{document=**} {
-      allow read, write: if isSignedIn();
+    // Firestore-backed Multiplayer Rooms (players, chat, economy)
+    match /multiplayerRooms/{roomId} {
+      allow read: if isSignedIn() && isValidId(roomId);
+      allow create, update: if isVerified()
+        && isValidId(roomId)
+        && incoming().keys().size() <= 50
+        && incoming().keys().hasOnly(['roomId', 'ownerId', 'ownerUid', 'createdAt', 'updatedAt']);
+      allow delete: if false;
+
+      match /players/{playerId} {
+        allow read: if isSignedIn() && isValidId(roomId) && isValidId(playerId);
+        allow create, update: if isVerified()
+          && isValidId(roomId)
+          && isValidId(playerId)
+          && incoming().keys().size() <= 40
+          && incoming().ownerUid == request.auth.uid;
+        allow delete: if isVerified()
+          && isValidId(roomId)
+          && isValidId(playerId)
+          && existing().ownerUid == request.auth.uid;
+      }
+
+      match /chat/{messageId} {
+        allow read: if isSignedIn() && isValidId(roomId) && isValidId(messageId);
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(messageId)
+          && incoming().keys().size() <= 12
+          && incoming().keys().hasAll(['id', 'ownerUid', 'callsign', 'text', 'createdAt'])
+          && incoming().id == messageId
+          && incoming().ownerUid == request.auth.uid
+          && incoming().callsign is string
+          && incoming().callsign.size() >= 1
+          && incoming().callsign.size() <= 18
+          && incoming().text is string
+          && incoming().text.size() <= 240
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /{document=**} {
+        allow read: if isSignedIn() && isValidId(roomId);
+        allow write: if false;
+      }
     }
   }
 }

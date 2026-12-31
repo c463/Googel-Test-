@@ -71427,7 +71427,37 @@ var ai = geminiApiKey ? new GoogleGenAI2({
   httpOptions: { headers: { "User-Agent": "aistudio-build" } }
 }) : null;
 var app = (0, import_express.default)();
+app.disable("x-powered-by");
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  next();
+});
 app.use(import_express.default.json({ limit: "1mb" }));
+var apiBuckets = /* @__PURE__ */ new Map();
+function apiRateLimit(maxPerMinute) {
+  return (req, res, next) => {
+    const ip = String(req.ip || req.socket.remoteAddress || "unknown");
+    const key = `${ip}:${req.path}`;
+    const now = Date.now();
+    const bucket = apiBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      apiBuckets.set(key, { count: 1, resetAt: now + 6e4 });
+      return next();
+    }
+    if (bucket.count >= maxPerMinute) {
+      res.setHeader("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1e3))));
+      res.status(429).json({ error: "Zu viele Anfragen. Bitte warte kurz." });
+      return;
+    }
+    bucket.count++;
+    next();
+  };
+}
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, time: (/* @__PURE__ */ new Date()).toISOString() });
 });
@@ -71448,7 +71478,7 @@ var PERSONA_CONFIG = {
     instruction: "Du bist der automatische ATIS- & Schnell-Checklisten-Dienst f\xFCr Innsbruck (LOWI). Liefere extrem kompakte, sofort lesbare Funk-Checklisten oder Wetter-/Anflugbriefings auf Deutsch mit klaren Stichpunkten (max. 4 kurze Zeilen)."
   }
 };
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", apiRateLimit(12), async (req, res) => {
   if (!ai) {
     res.status(503).json({
       error: "GEMINI_API_KEY ist auf dem Server nicht konfiguriert. Bitte pr\xFCfe die Secrets-Einstellungen."
@@ -71509,7 +71539,7 @@ ${message}` : message;
     });
   }
 });
-app.get("/api/weather", async (req, res) => {
+app.get("/api/weather", apiRateLimit(30), async (req, res) => {
   const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
     res.status(503).json({ error: "Kein Google Maps API-Key auf dem Server verf\xFCgbar." });
@@ -71710,7 +71740,22 @@ function clampNum(val, fallback, min, max) {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
 }
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  if (isProduction) {
+    const allowedOrigins = String(process.env.ALLOWED_ORIGINS || "").split(",").map((v) => v.trim()).filter(Boolean);
+    if (allowedOrigins.length > 0) {
+      const origin = String(req.headers.origin || "");
+      if (!allowedOrigins.includes(origin)) {
+        ws.close(1008, "Origin nicht erlaubt");
+        return;
+      }
+    }
+  }
+  ws.on("message", (raw) => {
+    if (raw.toString().length > 16384) {
+      ws.close(1009, "Nachricht zu gro\xDF");
+    }
+  });
   const id = `p${nextPlayerNum++}-${Date.now().toString(36)}`;
   const color = PILOT_COLORS[(nextPlayerNum - 2) % PILOT_COLORS.length];
   let currentRoom = "ALPEN-1";
@@ -71982,7 +72027,7 @@ wss.on("connection", (ws) => {
         return;
       }
       const list = roomClearances.get(currentRoom) ?? [];
-      const req = {
+      const req2 = {
         id: `clr-${nextMsgNum++}-${Date.now().toString(36)}`,
         playerId: id,
         callsign: p.callsign,
@@ -71990,7 +72035,7 @@ wss.on("connection", (ws) => {
         requestedAt: Date.now()
       };
       const filtered = list.filter((r2) => !(r2.playerId === id && r2.kind === kind));
-      filtered.push(req);
+      filtered.push(req2);
       roomClearances.set(currentRoom, filtered.slice(-10));
       ws.send(JSON.stringify({ type: "clearance:status", kind, status: "pending", by: "Verwalter" }));
       broadcastRoom(currentRoom, { type: "clearance:queue", requests: filtered.slice(-10) });
@@ -72115,17 +72160,23 @@ async function startServer() {
     const staticDir = path2.dirname(singleFile);
     app.get(/\.(png|ico|svg|webmanifest)$/, (req, res, next) => {
       const file = path2.join(staticDir, path2.basename(req.path));
-      if (fs3.existsSync(file)) return res.sendFile(file);
+      if (fs3.existsSync(file)) {
+        res.setHeader("Cache-Control", "public, max-age=86400, immutable");
+        return res.sendFile(file);
+      }
       return next();
     });
     app.get("/", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(singleFile);
     });
     app.get("/alpenflug.html", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(singleFile);
     });
     app.get("*", (req, res, next) => {
       if (req.path.startsWith("/api/")) return next();
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(singleFile);
     });
   } else {
