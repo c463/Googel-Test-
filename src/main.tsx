@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import './fonts.css';
 import './index.css';
 
 // Google Maps Platform demo-key quota defense (Tier 1: Maps JS API errors)

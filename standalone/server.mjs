@@ -72112,6 +72112,12 @@ async function startServer() {
   ];
   const singleFile = singleFileCandidates.find((p) => fs3.existsSync(p));
   if (singleFile) {
+    const staticDir = path2.dirname(singleFile);
+    app.get(/\.(png|ico|svg|webmanifest)$/, (req, res, next) => {
+      const file = path2.join(staticDir, path2.basename(req.path));
+      if (fs3.existsSync(file)) return res.sendFile(file);
+      return next();
+    });
     app.get("/", (_req, res) => {
       res.sendFile(singleFile);
     });

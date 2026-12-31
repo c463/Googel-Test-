@@ -6,24 +6,68 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="ALPENFLUG" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="ALPENFLUG" />
     <meta name="theme-color" content="#0b1622" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>ALPENFLUG — 3D-Flugsimulator</title>
     <meta name="description" content="Realistischer 3D-Flugsimulator über den Alpen mit aerodynamischer Physik, Echtzeit-Multiplayer, Live-Karte, KI-Flugsicherung und Flugbuch." />
+    <!-- Domain nach dem IONOS-Upload durch die eigene Domain ersetzen (absolute URLs für Social-Media-Vorschau) -->
+    <link rel="canonical" href="https://DEINE-DOMAIN.de/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ALPENFLUG" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:url" content="https://DEINE-DOMAIN.de/" />
     <meta property="og:title" content="ALPENFLUG — 3D-Flugsimulator" />
     <meta property="og:description" content="Realistischer 3D-Flugsimulator über den Alpen mit aerodynamischer Physik, Echtzeit-Multiplayer, Live-Karte, KI-Flugsicherung und Flugbuch." />
-    <meta property="og:type" content="website" />
-    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image" content="https://DEINE-DOMAIN.de/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ALPENFLUG — 3D-Flugsimulator über den Alpen" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="/og-image.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <meta name="twitter:title" content="ALPENFLUG — 3D-Flugsimulator" />
+    <meta name="twitter:description" content="Realistischer 3D-Flugsimulator über den Alpen mit aerodynamischer Physik, Echtzeit-Multiplayer, Live-Karte, KI-Flugsicherung und Flugbuch." />
+    <meta name="twitter:image" content="https://DEINE-DOMAIN.de/og-image.png" />
+    <meta name="twitter:image:alt" content="ALPENFLUG — 3D-Flugsimulator über den Alpen" />
+    <style>
+      /* Sofort sichtbarer Ladebildschirm, bevor React/Three.js geladen ist */
+      body { margin: 0; background: #0b1622; }
+      .boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px;
+        background: radial-gradient(circle at 50% 35%, #123049 0%, #0b1622 65%);
+        color: #f1f5f9; font-family: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+        z-index: 9999; user-select: none;
+      }
+      .boot-logo { font-size: clamp(42px, 9vw, 84px); font-weight: 700; letter-spacing: 0.08em; line-height: 1; }
+      .boot-sub { font-size: 15px; letter-spacing: 0.22em; text-transform: uppercase; color: #7dd3fc; font-family: "JetBrains Mono", ui-monospace, monospace; }
+      .boot-bar { width: min(260px, 60vw); height: 4px; border-radius: 999px; background: #1e3a5f; overflow: hidden; }
+      .boot-bar span { display: block; width: 40%; height: 100%; border-radius: 999px; background: #38bdf8; animation: boot-slide 1.1s ease-in-out infinite; }
+      .boot-text { font-size: 13px; color: #94a3b8; font-family: "JetBrains Mono", ui-monospace, monospace; }
+      @keyframes boot-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(360%); } }
+      @media (prefers-reduced-motion: reduce) { .boot-bar span { animation: none; width: 100%; } }
+    </style>
   </head>
   <body data-state="title">
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-live="polite" aria-label="ALPENFLUG wird geladen">
+        <div class="boot-logo">ALPENFLUG</div>
+        <div class="boot-sub">3D-Flugsimulator</div>
+        <div class="boot-bar"><span></span></div>
+        <div class="boot-text">Simulator wird geladen …</div>
+      </div>
+    </div>
+    <noscript>
+      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0b1622;color:#f1f5f9;font-family:Arial,sans-serif;z-index:10000">
+        <div>
+          <h1 style="margin:0 0 12px">ALPENFLUG</h1>
+          <p>Dieser 3D-Flugsimulator benötigt JavaScript. Bitte aktiviere JavaScript in deinem Browser und lade die Seite neu.</p>
+        </div>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

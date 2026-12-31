@@ -25,10 +25,18 @@ if (cssFiles.length === 0 || jsFiles.length === 0) {
   throw new Error(`Expected built CSS and JS assets in ${assetsDir}`);
 }
 
-const cssBundle = cssFiles
+let cssBundle = cssFiles
   .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))
   .join('\n')
   .replace(/<\/style/gi, '<\\/style');
+
+// Inline bundled fonts as data URIs so the single HTML has no external local references
+cssBundle = cssBundle.replace(/url\((\/?assets\/[^)]+\.(?:woff2?|ttf|otf))\)/g, (match, assetPath) => {
+  const fontFile = path.join(distDir, assetPath.replace(/^\//, ''));
+  if (!fs.existsSync(fontFile)) return match;
+  const mime = fontFile.endsWith('.woff2') ? 'font/woff2' : fontFile.endsWith('.woff') ? 'font/woff' : 'font/ttf';
+  return `url(data:${mime};base64,${fs.readFileSync(fontFile).toString('base64')})`;
+});
 
 const jsBundle = jsFiles
   .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))

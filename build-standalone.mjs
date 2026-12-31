@@ -22,13 +22,31 @@ fs.copyFileSync(
   path.join(root, 'dist-single', 'index.html'),
   path.join(standaloneDir, 'alpenflug.html')
 );
-// Kopie als index.html + Upload-Zip für IONOS Webhosting
+// Kopie als index.html + Sidecar-Assets (OG-Bild, Icons) + Upload-Zip für IONOS Webhosting
 fs.copyFileSync(
   path.join(root, 'dist-single', 'index.html'),
   path.join(standaloneDir, 'index.html')
 );
+const sidecarAssets = [
+  'og-image.png',
+  'favicon.ico',
+  'favicon.svg',
+  'apple-touch-icon.png',
+  'manifest.webmanifest',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-maskable-192.png',
+  'icon-maskable-512.png',
+];
+for (const file of sidecarAssets) {
+  const src = path.join(root, 'public', file);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(standaloneDir, file));
+}
 try {
-  execSync('zip -9 -q ionos-webhosting.zip index.html', { cwd: standaloneDir, stdio: 'inherit' });
+  execSync(`zip -9 -q ionos-webhosting.zip index.html ${sidecarAssets.filter((f) => fs.existsSync(path.join(standaloneDir, f))).join(' ')}`, {
+    cwd: standaloneDir,
+    stdio: 'inherit',
+  });
 } catch {
   console.warn('Hinweis: zip konnte nicht erstellt werden (optional).');
 }

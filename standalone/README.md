@@ -32,9 +32,11 @@ Danach öffnen: `http://localhost:3000`
 ## Veröffentlichen auf IONOS
 
 ### Variante A – IONOS Webhosting (statisch, empfohlen für Singleplayer)
-1. `ionos-webhosting.zip` herunterladen (oder `index.html` direkt).
-2. Im IONOS Webspace-Explorer / per FTP die Datei `index.html` in das Web-Root-Verzeichnis hochladen.
-3. Domain aufrufen – die App läuft vollständig im Browser (Singleplayer, alle Flugzeuge, Missionen, Economy lokal).
+1. `ionos-webhosting.zip` herunterladen und entpacken (enthält `index.html`, `og-image.png`, Icons und Manifest).
+2. Alle Dateien daraus im IONOS Webspace-Explorer / per FTP in das Web-Root-Verzeichnis hochladen.
+3. **Domain in `index.html` eintragen:** `https://DEINE-DOMAIN.de/` durch die eigene Domain ersetzen
+   (für `canonical`, `og:url`, `og:image`, `twitter:image`), damit Social-Media-Vorschauen funktionieren.
+4. Domain aufrufen – die App läuft vollständig im Browser (Singleplayer, alle Flugzeuge, Missionen, Economy lokal).
    Multiplayer, KI-Chat und Live-Wetter benötigen den Node-Server (Variante B).
 
 ### Variante B – IONOS mit Node.js (voller Funktionsumfang)

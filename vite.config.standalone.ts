@@ -46,16 +46,40 @@ function singleFilePlugin(): Plugin {
         }
       }
 
-      // Inline favicon as data URI
-      const faviconPath = path.resolve(import.meta.dirname, 'public/favicon.svg');
-      if (fs.existsSync(faviconPath)) {
-        const svg = fs.readFileSync(faviconPath, 'utf8');
-        const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-        html = html.replace(/href="\/favicon\.svg"/g, `href="${dataUri}"`);
+      const pub = path.resolve(import.meta.dirname, 'public');
+      const dataUri = (file: string, mime: string) =>
+        `data:${mime};base64,${fs.readFileSync(path.join(pub, file)).toString('base64')}`;
+
+      // Inline icons as data URIs
+      if (fs.existsSync(path.join(pub, 'favicon.svg'))) {
+        html = html.replace(/href="\/favicon\.svg"/g, `href="${dataUri('favicon.svg', 'image/svg+xml')}"`);
+      }
+      if (fs.existsSync(path.join(pub, 'favicon.ico'))) {
+        html = html.replace(/href="\/favicon\.ico"/g, `href="${dataUri('favicon.ico', 'image/x-icon')}"`);
+      }
+      if (fs.existsSync(path.join(pub, 'apple-touch-icon.png'))) {
+        html = html.replace(
+          /href="\/apple-touch-icon\.png"/g,
+          `href="${dataUri('apple-touch-icon.png', 'image/png')}"`
+        );
       }
 
-      // Remove references to external icon files so the single file has zero 404s
-      html = html.replace(/<link rel="apple-touch-icon"[^>]*>\s*/g, '');
+      // Inline manifest (including icons) as data URI
+      const manifestPath = path.join(pub, 'manifest.webmanifest');
+      if (fs.existsSync(manifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        manifest.icons = (manifest.icons ?? []).map((icon: { src: string; type?: string }) => {
+          const file = path.basename(icon.src);
+          const full = path.join(pub, file);
+          if (!fs.existsSync(full)) return icon;
+          return { ...icon, src: dataUri(file, icon.type || 'image/png') };
+        });
+        const manifestUri = `data:application/manifest+json;base64,${Buffer.from(JSON.stringify(manifest)).toString('base64')}`;
+        html = html.replace(
+          /<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/,
+          `<link rel="manifest" href="${manifestUri}" />`
+        );
+      }
 
       htmlAsset.source = html;
     },

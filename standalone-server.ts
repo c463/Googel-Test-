@@ -883,6 +883,13 @@ async function startServer() {
   const singleFile = singleFileCandidates.find((p) => fs.existsSync(p));
 
   if (singleFile) {
+    const staticDir = path.dirname(singleFile);
+    // Serve optional sidecar assets (og-image, icons, manifest) next to the HTML
+    app.get(/\.(png|ico|svg|webmanifest)$/, (req, res, next) => {
+      const file = path.join(staticDir, path.basename(req.path));
+      if (fs.existsSync(file)) return res.sendFile(file);
+      return next();
+    });
     app.get('/', (_req, res) => {
       res.sendFile(singleFile);
     });
